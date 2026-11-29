@@ -1,6 +1,7 @@
 websocket-client
 numpy
 pandas
+pyarrow
 xarray
 pystac-client
 odc-stac
