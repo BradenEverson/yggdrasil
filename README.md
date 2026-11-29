@@ -6,7 +6,7 @@
 
 <p align="center">A LoRa mesh sensor network for forest health monitoring :D</p>
 
-Yggdrasil is a low-power mesh of environmental sensor nodes. Each node samples temperature, humidity, pressure, gas resistance, and power draw, batches the readings, and forwards them hop-by-hop toward a root hub. The hub streams the data upstream, where it is joined with weather and satellite data to build a digital shadow of forest health. The main goal is to predict microecosystem areas of interest that may be showing early signs of drought, invasive species, or fire.
+Yggdrasil is a low-power mesh of environmental sensor nodes. Each node samples temperature, humidity, pressure, gas resistance, and any other modular sensor readings, batches them, and forwards them hop-by-hop toward a root hub. The hub streams the data upstream, where it is joined with weather and satellite data to build a digital shadow of forest health. The main goal is to predict microecosystem areas of interest that may be showing early signs of drought, invasive species, or fire.
 
 ## Main Subdirectories
 
