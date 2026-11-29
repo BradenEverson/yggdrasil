@@ -80,6 +80,22 @@ class CsvLog(object):
         self.file.close()
 
 
+def make_record(origin, from_addr, readings, age_s, rssi, snr, now):
+    values = {}
+    for name, value in readings:
+        if isinstance(value, float) and not math.isfinite(value):
+            value = None
+        values[KNOWN_READINGS.get(name, name)] = value
+    return {
+        "node": origin,
+        "via": from_addr,
+        "rssi": rssi,
+        "snr": snr,
+        "time": round(now) - age_s,
+        "readings": values,
+    }
+
+
 def record_row(record):
     known = set(KNOWN_READINGS.values())
     row = {
@@ -317,19 +333,7 @@ class Hub(object):
             self.log_record(record)
 
     def make_record(self, origin, from_addr, readings, age_s):
-        values = {}
-        for name, value in readings:
-            if isinstance(value, float) and not math.isfinite(value):
-                value = None
-            values[KNOWN_READINGS.get(name, name)] = value
-        return {
-            "node": origin,
-            "via": from_addr,
-            "rssi": self.last_rssi,
-            "snr": self.last_snr,
-            "time": round(time.time()) - age_s,
-            "readings": values,
-        }
+        return make_record(origin, from_addr, readings, age_s, self.last_rssi, self.last_snr, time.time())
 
     def log_record(self, record):
         self.log.write(record_row(record))
