@@ -100,6 +100,9 @@ var series: [MAX_SERIES]yggdrasil.AppPacket.CompactReadings = undefined;
 var series_at: [MAX_SERIES]u32 = undefined;
 var series_len: usize = 0;
 
+var parent_rssi: ?i8 = null;
+var parent_rssi_from: yggdrasil.Address = 0;
+
 fn log(comptime fmt: []const u8, args: anytype) void {
     if (!node_config.log) return;
     hal.uart.print(debug, fmt, args);
@@ -216,7 +219,17 @@ fn serviceRadio() void {
         const f = lora.last_rx[0..@min(lora.last_rx_len, Rylr.FRAME_PEEK)];
         traceFrame("rx", f, lora.last_rx_len);
         logSignal(f);
+        if (f.len >= yggdrasil.NetworkPacket.BASE_HEADER_LEN) {
+            parent_rssi = @intCast(std.math.clamp(lora.last_rssi, -128, 127));
+            parent_rssi_from = f[1];
+        }
     }
+}
+
+fn linkRssi() ?i8 {
+    const r = ygg.root orelse return null;
+    if (parent_rssi_from != r.via) return null;
+    return parent_rssi;
 }
 
 fn logSignal(f: []const u8) void {
@@ -397,11 +410,12 @@ fn flushSeries() void {
     var n: usize = 0;
     var start: usize = 0;
     var records: usize = 0;
+    const link_rssi = linkRssi();
     while (start < series_len) {
         var end = start + 1;
         while (end < series_len and evenlySpaced(series_at[end - 1], series_at[end])) end += 1;
         const age_s: u16 = @intCast(@min((now -% series_at[end - 1]) / 1000, std.math.maxInt(u16)));
-        const rec = Series.write(NODE_ADDR, SAMPLE_INTERVAL_S, age_s, series[start..end], buf[n..]) catch break;
+        const rec = Series.write(NODE_ADDR, SAMPLE_INTERVAL_S, age_s, link_rssi, series[start..end], buf[n..]) catch break;
         n += rec.len;
         records += 1;
         start = end;

@@ -2654,7 +2654,7 @@ fn seriesApp(origin: Address, celsius: f32, buf: []u8) ![]const u8 {
         .{ .centi_celsius = C.temperature(celsius + 0.1) },
     };
     buf[0] = @backingInt(AppPacket.Opcode.reading_series);
-    const record = try AppPacket.ReadingSeries.write(origin, 60, 1, &samples, buf[1..]);
+    const record = try AppPacket.ReadingSeries.write(origin, 60, 1, null, &samples, buf[1..]);
     return buf[0 .. 1 + record.len];
 }
 

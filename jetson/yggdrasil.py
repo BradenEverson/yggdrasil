@@ -259,6 +259,8 @@ def parse_batched_readings(payload):
 _SERIES_HEADER_LEN = 6
 _SERIES_INTERVAL_UNIT_S = 10
 _SERIES_ESCAPE = 0x80
+_SERIES_FIELD_MASK = 0x0F
+_SERIES_LINK_RSSI_BIT = 0x80
 
 
 def parse_reading_series(payload):
@@ -268,12 +270,18 @@ def parse_reading_series(payload):
         if i + _SERIES_HEADER_LEN > len(payload):
             return []
         origin, mask, count, interval = payload[i], payload[i + 1], payload[i + 2], payload[i + 3]
-        if mask == 0 or mask >> len(_COMPACT_FIELDS) or count == 0:
+        if mask & _SERIES_FIELD_MASK == 0 or mask & ~(_SERIES_FIELD_MASK | _SERIES_LINK_RSSI_BIT) or count == 0:
             return []
         age_s = int.from_bytes(payload[i + 4:i + 6], "big")
         interval_s = interval * _SERIES_INTERVAL_UNIT_S
         fields = [(bit, field) for bit, field in enumerate(_COMPACT_FIELDS) if mask & (1 << bit)]
         i += _SERIES_HEADER_LEN
+        link_rssi = None
+        if mask & _SERIES_LINK_RSSI_BIT:
+            if i >= len(payload):
+                return []
+            link_rssi = payload[i] - 256 if payload[i] > 127 else payload[i]
+            i += 1
         values = [0] * len(fields)
         samples = []
         for index in range(count):
@@ -295,6 +303,8 @@ def parse_reading_series(payload):
             for (bit, (name, fmt, decode)), raw in zip(fields, values):
                 (value,) = struct.unpack(fmt, raw.to_bytes(2, "big"))
                 readings.append((name, decode(value)))
+            if link_rssi is not None:
+                readings.append(("link_rssi", link_rssi))
             samples.append((age_s + (count - 1 - index) * interval_s, readings))
         records.append((origin, samples))
     return records

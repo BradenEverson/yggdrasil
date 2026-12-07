@@ -282,9 +282,12 @@ pub const ReadingSeries = struct {
     count: u8,
     interval_s: u16,
     age_s: u16,
+    link_rssi: ?i8 = null,
     samples: []const u8,
 
     pub const HEADER_LEN: usize = 6;
+    pub const FIELD_MASK: u8 = 0x0F;
+    pub const LINK_RSSI_BIT: u8 = 0x80;
     pub const INTERVAL_UNIT_S: u16 = 10;
     pub const MAX_INTERVAL_S: u16 = 255 * INTERVAL_UNIT_S;
     pub const ESCAPE: u8 = 0x80;
@@ -304,12 +307,14 @@ pub const ReadingSeries = struct {
     pub fn parseRecord(bytes: []const u8) ?Record {
         if (bytes.len < HEADER_LEN) return null;
         const mask = bytes[1];
-        if (mask == 0 or mask & ~@as(u8, 0x0F) != 0) return null;
+        if (mask & FIELD_MASK == 0 or mask & ~(FIELD_MASK | LINK_RSSI_BIT) != 0) return null;
         const count = bytes[2];
         if (count == 0) return null;
 
-        const fields: usize = @popCount(mask);
-        var n: usize = HEADER_LEN + 2 * fields;
+        const has_rssi = mask & LINK_RSSI_BIT != 0;
+        const start: usize = HEADER_LEN + @intFromBool(has_rssi);
+        const fields: usize = @popCount(mask & FIELD_MASK);
+        var n: usize = start + 2 * fields;
         if (bytes.len < n) return null;
         for (1..count) |_| {
             for (0..fields) |_| {
@@ -322,11 +327,12 @@ pub const ReadingSeries = struct {
         return .{
             .series = .{
                 .origin = bytes[0],
-                .mask = mask,
+                .mask = mask & FIELD_MASK,
                 .count = count,
                 .interval_s = @as(u16, bytes[3]) * INTERVAL_UNIT_S,
                 .age_s = std.mem.readInt(u16, bytes[4..6], .big),
-                .samples = bytes[HEADER_LEN..n],
+                .link_rssi = if (has_rssi) @as(i8, @bitCast(bytes[HEADER_LEN])) else null,
+                .samples = bytes[start..n],
             },
             .rest = bytes[n..],
         };
@@ -371,7 +377,7 @@ pub const ReadingSeries = struct {
         }
     };
 
-    pub fn write(origin: Address, interval_s: u16, age_s: u16, samples: []const CompactReadings, buf: []u8) Error![]u8 {
+    pub fn write(origin: Address, interval_s: u16, age_s: u16, link_rssi: ?i8, samples: []const CompactReadings, buf: []u8) Error![]u8 {
         if (samples.len == 0 or samples.len > std.math.maxInt(u8)) return error.InvalidSeries;
         if (interval_s % INTERVAL_UNIT_S != 0 or interval_s > MAX_INTERVAL_S) return error.InvalidSeries;
 
@@ -381,14 +387,15 @@ pub const ReadingSeries = struct {
         }
         if (mask == 0) return error.InvalidSeries;
 
-        if (buf.len < HEADER_LEN) return error.NoSpaceLeft;
+        var n: usize = HEADER_LEN + @intFromBool(link_rssi != null);
+        if (buf.len < n) return error.NoSpaceLeft;
         buf[0] = origin;
-        buf[1] = mask;
+        buf[1] = if (link_rssi != null) mask | LINK_RSSI_BIT else mask;
         buf[2] = @intCast(samples.len);
         buf[3] = @intCast(interval_s / INTERVAL_UNIT_S);
         std.mem.writeInt(u16, buf[4..6], age_s, .big);
+        if (link_rssi) |rssi| buf[HEADER_LEN] = @bitCast(rssi);
 
-        var n: usize = HEADER_LEN;
         var prev: [FIELDS]u16 = @splat(0);
         for (samples, 0..) |sample, i| {
             for (0..FIELDS) |f| {
@@ -836,7 +843,7 @@ test "Reading series round trips with small deltas and escapes" {
         sampleAt(-3.21, 1004.3, 60.99),
     };
     var buf: [64]u8 = undefined;
-    const bytes = try ReadingSeries.write(7, 60, 3, &samples, &buf);
+    const bytes = try ReadingSeries.write(7, 60, 3, null, &samples, &buf);
     try std.testing.expectEqual(@as(usize, ReadingSeries.HEADER_LEN + 6 + 3 + 5 + 7 + 3), bytes.len);
 
     const record = ReadingSeries.parseRecord(bytes).?;
@@ -864,14 +871,14 @@ test "Reading series repeat a missing field and reject bad input" {
     later.deci_hpa = null;
     const samples = [_]CompactReadings{ sampleAt(20.0, 1000.0, 50.0), later };
     var buf: [32]u8 = undefined;
-    const bytes = try ReadingSeries.write(1, 60, 0, &samples, &buf);
+    const bytes = try ReadingSeries.write(1, 60, 0, null, &samples, &buf);
     var it = ReadingSeries.parseRecord(bytes).?.series.iterator();
     _ = it.next();
     try std.testing.expectEqual(CompactReadings.pressure(100_000.0), it.next().?.deci_hpa.?);
 
-    try std.testing.expectError(error.InvalidSeries, ReadingSeries.write(1, 65, 0, &samples, &buf));
-    try std.testing.expectError(error.InvalidSeries, ReadingSeries.write(1, 60, 0, &.{}, &buf));
-    try std.testing.expectError(error.NoSpaceLeft, ReadingSeries.write(1, 60, 0, &samples, buf[0..8]));
+    try std.testing.expectError(error.InvalidSeries, ReadingSeries.write(1, 65, 0, null, &samples, &buf));
+    try std.testing.expectError(error.InvalidSeries, ReadingSeries.write(1, 60, 0, null, &.{}, &buf));
+    try std.testing.expectError(error.NoSpaceLeft, ReadingSeries.write(1, 60, 0, null, &samples, buf[0..8]));
     try std.testing.expect(!ReadingSeries.valid(bytes[0 .. bytes.len - 1]));
     try std.testing.expect(!ReadingSeries.valid(&.{}));
 }
@@ -880,14 +887,22 @@ test "Series batches walk concatenated records" {
     const a = [_]CompactReadings{ sampleAt(20.0, 1000.0, 50.0), sampleAt(20.1, 1000.0, 50.0) };
     const b = [_]CompactReadings{sampleAt(10.0, 990.0, 80.0)};
     var buf: [64]u8 = undefined;
-    const first = try ReadingSeries.write(4, 60, 0, &a, &buf);
-    const second = try ReadingSeries.write(9, 60, 0, &b, buf[first.len..]);
+    const first = try ReadingSeries.write(4, 60, 0, -87, &a, &buf);
+    const second = try ReadingSeries.write(9, 60, 0, null, &b, buf[first.len..]);
     const both = buf[0 .. first.len + second.len];
     try std.testing.expect(ReadingSeries.valid(both));
 
     var batch = SeriesBatch{ .bytes = both };
-    try std.testing.expectEqual(@as(Address, 4), batch.next().?.origin);
-    try std.testing.expectEqual(@as(Address, 9), batch.next().?.origin);
+    const leaf = batch.next().?;
+    try std.testing.expectEqual(@as(Address, 4), leaf.origin);
+    try std.testing.expectEqual(@as(?i8, -87), leaf.link_rssi);
+    try std.testing.expectEqual(@as(u8, 0x07), leaf.mask);
+    var it = leaf.iterator();
+    try std.testing.expectEqual(a[0].centi_celsius, it.next().?.centi_celsius);
+    try std.testing.expectEqual(a[1].centi_celsius, it.next().?.centi_celsius);
+    const relay = batch.next().?;
+    try std.testing.expectEqual(@as(Address, 9), relay.origin);
+    try std.testing.expectEqual(@as(?i8, null), relay.link_rssi);
     try std.testing.expect(batch.next() == null);
 }
 
