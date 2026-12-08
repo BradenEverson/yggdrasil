@@ -17,7 +17,7 @@ PROVIDE(HardFault_Handler   = Default_Handler);
 PROVIDE(SVC_Handler         = Default_Handler);
 PROVIDE(PendSV_Handler      = Default_Handler);
 PROVIDE(SysTick_Handler     = Default_Handler);
-PROVIDE(USART1_IRQHandler   = Default_Handler);
+PROVIDE(USART2_IRQHandler   = Default_Handler);
 PROVIDE(RTC_TAMP_IRQHandler = Default_Handler);
 
 SECTIONS {
@@ -59,8 +59,8 @@ SECTIONS {
         LONG(Default_Handler + 1)
         LONG(Default_Handler + 1)
         LONG(Default_Handler + 1)
-        LONG(USART1_IRQHandler + 1)
         LONG(Default_Handler + 1)
+        LONG(USART2_IRQHandler + 1)
         LONG(Default_Handler + 1)
         LONG(Default_Handler + 1)
         LONG(Default_Handler + 1)

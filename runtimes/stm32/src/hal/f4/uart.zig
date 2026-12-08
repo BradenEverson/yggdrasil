@@ -103,11 +103,14 @@ pub const Config = struct {
     baud: u32 = 115200,
     tx: ?gpio.Pin = null,
     rx: ?gpio.Pin = null,
+    swap: bool = false,
 };
 
 pub fn init(comptime uart: Uart, comptime config: Config) void {
     comptime if (config.tx == null and config.rx == null)
         @compileError("uart.init needs at least one of .tx / .rx");
+    comptime if (config.swap)
+        @compileError("USART TX/RX swap is not available on the F4");
 
     enableClock(uart);
     attachPins(uart, config);

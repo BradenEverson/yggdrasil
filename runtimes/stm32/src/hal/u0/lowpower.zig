@@ -12,6 +12,16 @@ const CR1_LPR: u32 = 1 << 14;
 
 pub const MIN_STOP_MS: u32 = 3;
 
+const RCC_APBENR1: *volatile u32 = @ptrFromInt(0x4002_1000 + 0x58);
+const APBENR1_DBGEN: u32 = 1 << 27;
+const DBGMCU_CR: *volatile u32 = @ptrFromInt(0x4001_5804);
+const DBGMCU_CR_DBG_STOP: u32 = 1 << 1;
+
+pub fn debugInStop() void {
+    RCC_APBENR1.* |= APBENR1_DBGEN;
+    DBGMCU_CR.* |= DBGMCU_CR_DBG_STOP;
+}
+
 pub fn idle() void {
     asm volatile ("wfi");
 }

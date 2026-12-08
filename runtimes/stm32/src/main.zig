@@ -16,7 +16,7 @@ const board = switch (target.chip) {
     .u073 => @import("board/u073cb.zig"),
 };
 
-const debug = board.debug_uart;
+const has_debug_uart = @hasDecl(board, "debug_uart");
 const lora_uart = board.lora_uart;
 const sensor_i2c = board.sensor_i2c;
 const BAUD_RATE = 115200;
@@ -59,16 +59,17 @@ comptime {
         @compileError("sample_ms must be a nonzero multiple of 10000, at most 2550000");
 }
 
-const debug_config: hal.uart.Config = .{
+const debug_config: hal.uart.Config = if (has_debug_uart) .{
     .baud = BAUD_RATE,
     .tx = board.debug_tx,
     .rx = board.debug_rx,
-};
+} else .{};
 
 const lora_config: hal.uart.Config = .{
     .baud = BAUD_RATE,
     .tx = board.lora_tx,
     .rx = board.lora_rx,
+    .swap = board.lora_swap,
 };
 
 const sensor_config: hal.i2c.Config = .{
@@ -77,14 +78,16 @@ const sensor_config: hal.i2c.Config = .{
     .speed = .standard,
 };
 
-const used_pins = [_]hal.gpio.Pin{
+const used_pins = (if (has_debug_uart) [_]hal.gpio.Pin{
     board.debug_tx,
     board.debug_rx,
+} else [_]hal.gpio.Pin{}) ++ [_]hal.gpio.Pin{
     board.lora_tx,
     board.lora_rx,
     board.sensor_scl,
     board.sensor_sda,
-} ++ if (node_config.swd) board.swd_pins else [_]hal.gpio.Pin{};
+} ++ (if (board.lora_nrst) |pin| [_]hal.gpio.Pin{pin} else [_]hal.gpio.Pin{}) ++
+    if (node_config.swd) board.swd_pins else [_]hal.gpio.Pin{};
 
 var lora_rx: [LORA_LINE_SIZE]u8 = undefined;
 var lora_tx: [LORA_TX_SIZE]u8 = undefined;
@@ -105,7 +108,7 @@ var parent_rssi_from: yggdrasil.Address = 0;
 
 fn log(comptime fmt: []const u8, args: anytype) void {
     if (!node_config.log) return;
-    hal.uart.print(debug, fmt, args);
+    if (has_debug_uart) hal.uart.print(board.debug_uart, fmt, args) else hal.rtt.print(fmt, args);
 }
 
 fn radioRead(buf: []u8) yggdrasil.YggdrasilError![]u8 {
@@ -158,7 +161,7 @@ fn fail(what: []const u8, err: anyerror) noreturn {
 }
 
 fn quiesce() void {
-    if (node_config.log) hal.uart.flush(debug);
+    if (node_config.log and has_debug_uart) hal.uart.flush(board.debug_uart);
     hal.uart.flush(lora_uart);
 }
 
@@ -256,7 +259,14 @@ fn configureRadio() Rylr.RylrError!void {
 pub fn app() void {
     hal.lowpower.parkUnusedPins(&used_pins);
 
-    if (node_config.log) hal.uart.init(debug, debug_config);
+    if (node_config.log) {
+        if (has_debug_uart) {
+            hal.uart.init(board.debug_uart, debug_config);
+        } else {
+            hal.rtt.init();
+            hal.lowpower.debugInStop();
+        }
+    }
 
     hal.timer.init(board.sysclk_hz);
     const clock_source = hal.rtc.init();
@@ -264,13 +274,15 @@ pub fn app() void {
 
     hal.i2c.init(sensor_i2c, sensor_config);
 
-    sensor = bme688.Bme688.init(sensor_i2c, bme688.ADDR_HIGH, bme688.LOW_POWER) catch |e| fail("BME688 init", e);
+    sensor = bme688.Bme688.init(sensor_i2c, board.sensor_addr, bme688.LOW_POWER) catch |e| fail("BME688 init", e);
 
     lora = .{
         .uart = lora_uart,
         .rx_buffer = &lora_rx,
         .tx_buffer = &lora_tx,
+        .nrst = board.lora_nrst,
     };
+    lora.initResetPin();
 
     hal.uart.init(lora_uart, lora_config);
 

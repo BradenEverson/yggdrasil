@@ -6,6 +6,7 @@ const hal = @import("../hal.zig");
 uart: hal.uart.Uart,
 rx_buffer: []u8,
 tx_buffer: []u8,
+nrst: ?hal.gpio.Pin = null,
 timeout_ms: u32 = 5000,
 line_state: LineState = .text,
 line_len: usize = 0,
@@ -104,14 +105,28 @@ pub const Parameters = struct {
 };
 
 const WAKE_READY_TIMEOUT_MS: u32 = 250;
+const NRST_PULSE_MS: u32 = 100;
 const WAKE_ATTEMPTS: u32 = 4;
 pub const FRAME_PEEK: usize = 18;
+
+pub fn initResetPin(self: *Self) void {
+    const pin = self.nrst orelse return;
+    hal.gpio.enable(pin.port);
+    hal.gpio.set(pin.port, pin.num);
+    hal.gpio.output(pin.port, pin.num);
+}
 
 pub fn reset(self: *Self) void {
     self.line_state = .text;
     self.line_len = 0;
     self.endFrame(false);
-    hal.uart.writeStr(self.uart, "AT+RESET\r\n");
+    if (self.nrst) |pin| {
+        hal.gpio.reset(pin.port, pin.num);
+        hal.timer.delayMs(NRST_PULSE_MS);
+        hal.gpio.set(pin.port, pin.num);
+    } else {
+        hal.uart.writeStr(self.uart, "AT+RESET\r\n");
+    }
 }
 
 pub fn poll(self: *Self) void {

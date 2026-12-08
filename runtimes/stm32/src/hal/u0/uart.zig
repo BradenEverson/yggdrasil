@@ -70,6 +70,7 @@ fn enableClock(uart: Uart) void {
 }
 
 const cr1 = 0x00;
+const cr2 = 0x04;
 const brr = 0x0C;
 const isr = 0x1C;
 const icr = 0x20;
@@ -80,6 +81,8 @@ const CR1_UE: u32 = 1 << 0;
 const CR1_RE: u32 = 1 << 2;
 const CR1_TE: u32 = 1 << 3;
 const CR1_RXNEIE: u32 = 1 << 5;
+
+const CR2_SWAP: u32 = 1 << 15;
 
 const ISR_PE: u32 = 1 << 0;
 const ISR_FE: u32 = 1 << 1;
@@ -104,6 +107,7 @@ pub const Config = struct {
     baud: u32 = 115200,
     tx: ?gpio.Pin = null,
     rx: ?gpio.Pin = null,
+    swap: bool = false,
 };
 
 pub fn init(comptime uart: Uart, comptime config: Config) void {
@@ -118,6 +122,7 @@ pub fn init(comptime uart: Uart, comptime config: Config) void {
     if (config.rx != null) cr1_bits |= CR1_RE;
 
     reg(uart, cr1).* = 0;
+    reg(uart, cr2).* = if (config.swap) CR2_SWAP else 0;
     reg(uart, brr).* = computeBRR(config.baud);
     reg(uart, cr1).* = cr1_bits;
 }
@@ -130,8 +135,8 @@ pub fn attachPins(comptime uart: Uart, comptime config: Config) void {
     if (config.rx) |rx| {
         gpio.enable(rx.port);
         gpio.alternate(rx.port, rx.num, comptime afFor(uart, .rx, rx));
-        gpio.pullUp(rx.port, rx.num);
     }
+    if (if (config.swap) config.tx else config.rx) |input| gpio.pullUp(input.port, input.num);
 }
 
 pub fn detachPins(comptime config: Config) void {
@@ -161,7 +166,7 @@ pub fn tryReadByte(uart: Uart) ?u8 {
     return @truncate(reg(uart, rdr).*);
 }
 
-const irq_uarts = [_]Uart{.usart1};
+const irq_uarts = [_]Uart{.usart2};
 
 var rings: [irq_uarts.len]RxRing = @splat(.{});
 
@@ -210,8 +215,8 @@ fn handleRx(comptime uart: Uart) void {
     if (status & ISR_RXNE != 0) ringFor(uart).?.push(@truncate(reg(uart, rdr).*));
 }
 
-export fn USART1_IRQHandler() void {
-    handleRx(.usart1);
+export fn USART2_IRQHandler() void {
+    handleRx(.usart2);
 }
 
 pub fn flush(uart: Uart) void {

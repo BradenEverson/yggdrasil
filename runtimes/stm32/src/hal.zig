@@ -13,6 +13,7 @@ pub const i2c = chip.i2c;
 pub const rtc = chip.rtc;
 pub const lowpower = chip.lowpower;
 pub const timer = @import("hal/common/timer.zig");
+pub const rtt = @import("hal/common/rtt.zig");
 
 fn copyForward(dest: [*]volatile u8, src: [*]const u8, n: usize) void {
     var i: usize = 0;
