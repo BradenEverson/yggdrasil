@@ -229,10 +229,10 @@ fn serviceRadio() void {
     }
 }
 
-fn linkRssi() ?i8 {
+fn parentLink() ?yggdrasil.AppPacket.ReadingSeries.Link {
     const r = ygg.root orelse return null;
     if (parent_rssi_from != r.via) return null;
-    return parent_rssi;
+    return .{ .parent = r.via, .rssi = parent_rssi orelse return null };
 }
 
 fn logSignal(f: []const u8) void {
@@ -422,12 +422,12 @@ fn flushSeries() void {
     var n: usize = 0;
     var start: usize = 0;
     var records: usize = 0;
-    const link_rssi = linkRssi();
+    const link = parentLink();
     while (start < series_len) {
         var end = start + 1;
         while (end < series_len and evenlySpaced(series_at[end - 1], series_at[end])) end += 1;
         const age_s: u16 = @intCast(@min((now -% series_at[end - 1]) / 1000, std.math.maxInt(u16)));
-        const rec = Series.write(NODE_ADDR, SAMPLE_INTERVAL_S, age_s, link_rssi, series[start..end], buf[n..]) catch break;
+        const rec = Series.write(NODE_ADDR, SAMPLE_INTERVAL_S, age_s, link, series[start..end], buf[n..]) catch break;
         n += rec.len;
         records += 1;
         start = end;

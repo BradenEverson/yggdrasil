@@ -282,18 +282,24 @@ pub const ReadingSeries = struct {
     count: u8,
     interval_s: u16,
     age_s: u16,
-    link_rssi: ?i8 = null,
+    link: ?Link = null,
     samples: []const u8,
 
     pub const HEADER_LEN: usize = 6;
     pub const FIELD_MASK: u8 = 0x0F;
-    pub const LINK_RSSI_BIT: u8 = 0x80;
+    pub const LINK_BIT: u8 = 0x80;
+    pub const LINK_LEN: usize = 2;
     pub const INTERVAL_UNIT_S: u16 = 10;
     pub const MAX_INTERVAL_S: u16 = 255 * INTERVAL_UNIT_S;
     pub const ESCAPE: u8 = 0x80;
     const FIELDS: usize = 4;
 
     pub const Error = error{ NoSpaceLeft, InvalidSeries };
+
+    pub const Link = struct {
+        parent: Address,
+        rssi: i8,
+    };
 
     pub const Record = struct {
         series: ReadingSeries,
@@ -307,12 +313,12 @@ pub const ReadingSeries = struct {
     pub fn parseRecord(bytes: []const u8) ?Record {
         if (bytes.len < HEADER_LEN) return null;
         const mask = bytes[1];
-        if (mask & FIELD_MASK == 0 or mask & ~(FIELD_MASK | LINK_RSSI_BIT) != 0) return null;
+        if (mask & FIELD_MASK == 0 or mask & ~(FIELD_MASK | LINK_BIT) != 0) return null;
         const count = bytes[2];
         if (count == 0) return null;
 
-        const has_rssi = mask & LINK_RSSI_BIT != 0;
-        const start: usize = HEADER_LEN + @intFromBool(has_rssi);
+        const has_link = mask & LINK_BIT != 0;
+        const start: usize = HEADER_LEN + if (has_link) LINK_LEN else 0;
         const fields: usize = @popCount(mask & FIELD_MASK);
         var n: usize = start + 2 * fields;
         if (bytes.len < n) return null;
@@ -331,7 +337,7 @@ pub const ReadingSeries = struct {
                 .count = count,
                 .interval_s = @as(u16, bytes[3]) * INTERVAL_UNIT_S,
                 .age_s = std.mem.readInt(u16, bytes[4..6], .big),
-                .link_rssi = if (has_rssi) @as(i8, @bitCast(bytes[HEADER_LEN])) else null,
+                .link = if (has_link) .{ .parent = bytes[HEADER_LEN], .rssi = @bitCast(bytes[HEADER_LEN + 1]) } else null,
                 .samples = bytes[start..n],
             },
             .rest = bytes[n..],
@@ -377,7 +383,7 @@ pub const ReadingSeries = struct {
         }
     };
 
-    pub fn write(origin: Address, interval_s: u16, age_s: u16, link_rssi: ?i8, samples: []const CompactReadings, buf: []u8) Error![]u8 {
+    pub fn write(origin: Address, interval_s: u16, age_s: u16, link: ?Link, samples: []const CompactReadings, buf: []u8) Error![]u8 {
         if (samples.len == 0 or samples.len > std.math.maxInt(u8)) return error.InvalidSeries;
         if (interval_s % INTERVAL_UNIT_S != 0 or interval_s > MAX_INTERVAL_S) return error.InvalidSeries;
 
@@ -387,14 +393,17 @@ pub const ReadingSeries = struct {
         }
         if (mask == 0) return error.InvalidSeries;
 
-        var n: usize = HEADER_LEN + @intFromBool(link_rssi != null);
+        var n: usize = HEADER_LEN + if (link != null) LINK_LEN else 0;
         if (buf.len < n) return error.NoSpaceLeft;
         buf[0] = origin;
-        buf[1] = if (link_rssi != null) mask | LINK_RSSI_BIT else mask;
+        buf[1] = if (link != null) mask | LINK_BIT else mask;
         buf[2] = @intCast(samples.len);
         buf[3] = @intCast(interval_s / INTERVAL_UNIT_S);
         std.mem.writeInt(u16, buf[4..6], age_s, .big);
-        if (link_rssi) |rssi| buf[HEADER_LEN] = @bitCast(rssi);
+        if (link) |l| {
+            buf[HEADER_LEN] = l.parent;
+            buf[HEADER_LEN + 1] = @bitCast(l.rssi);
+        }
 
         var prev: [FIELDS]u16 = @splat(0);
         for (samples, 0..) |sample, i| {
@@ -887,7 +896,7 @@ test "Series batches walk concatenated records" {
     const a = [_]CompactReadings{ sampleAt(20.0, 1000.0, 50.0), sampleAt(20.1, 1000.0, 50.0) };
     const b = [_]CompactReadings{sampleAt(10.0, 990.0, 80.0)};
     var buf: [64]u8 = undefined;
-    const first = try ReadingSeries.write(4, 60, 0, -87, &a, &buf);
+    const first = try ReadingSeries.write(4, 60, 0, .{ .parent = 2, .rssi = -87 }, &a, &buf);
     const second = try ReadingSeries.write(9, 60, 0, null, &b, buf[first.len..]);
     const both = buf[0 .. first.len + second.len];
     try std.testing.expect(ReadingSeries.valid(both));
@@ -895,14 +904,15 @@ test "Series batches walk concatenated records" {
     var batch = SeriesBatch{ .bytes = both };
     const leaf = batch.next().?;
     try std.testing.expectEqual(@as(Address, 4), leaf.origin);
-    try std.testing.expectEqual(@as(?i8, -87), leaf.link_rssi);
+    try std.testing.expectEqual(@as(Address, 2), leaf.link.?.parent);
+    try std.testing.expectEqual(@as(i8, -87), leaf.link.?.rssi);
     try std.testing.expectEqual(@as(u8, 0x07), leaf.mask);
     var it = leaf.iterator();
     try std.testing.expectEqual(a[0].centi_celsius, it.next().?.centi_celsius);
     try std.testing.expectEqual(a[1].centi_celsius, it.next().?.centi_celsius);
     const relay = batch.next().?;
     try std.testing.expectEqual(@as(Address, 9), relay.origin);
-    try std.testing.expectEqual(@as(?i8, null), relay.link_rssi);
+    try std.testing.expect(relay.link == null);
     try std.testing.expect(batch.next() == null);
 }
 
