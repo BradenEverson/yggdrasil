@@ -212,7 +212,6 @@ fn wakeRadio() void {
             record(r, start);
         } else |e| log("measure failed: {s}\r\n", .{@errorName(e)});
     }
-    if (series_len >= SAMPLES_PER_SEND) flushSeries();
 }
 
 fn serviceRadio() void {
@@ -329,6 +328,7 @@ pub fn app() void {
 
         if (ygg.idleFor() == 0) {
             wakeRadio();
+            if (series_len >= SAMPLES_PER_SEND) flushSeries();
 
             serviceRadio();
 
