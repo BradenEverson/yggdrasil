@@ -8,7 +8,7 @@ pub const lora_uart: hal.uart.Uart = .usart2;
 pub const lora_tx: Pin = .{ .port = .a, .num = 2 };
 pub const lora_rx: Pin = .{ .port = .a, .num = 3 };
 pub const lora_swap = true;
-pub const lora_nrst: ?Pin = .{ .port = .a, .num = 4 };
+pub const lora_nrst: ?Pin = null;
 
 pub const sensor_i2c: hal.i2c.I2c = .i2c1;
 pub const sensor_scl: Pin = .{ .port = .a, .num = 9 };

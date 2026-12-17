@@ -1,0 +1,31 @@
+{
+  "start": "2026-12-09T08:00:00",
+  "nodes": {
+    "1": {"t": 61.5, "h": 58.0},
+    "4": {"t": 57.0, "h": 71.0, "g": 45000}
+  },
+  "events": [
+    {"at": 0,   "type": "hello", "from": 1, "rssi": -48},
+    {"at": 5,   "origin": 1, "parent": 100, "link_rssi": -48, "snr": 10},
+
+    {"at": 20,  "type": "hello", "from": 2, "rssi": -61},
+    {"at": 25,  "origin": 2, "parent": 100, "link_rssi": -61},
+
+    {"at": 60,  "origin": 3, "parent": 1, "link_rssi": -77},
+    {"at": 120, "origin": 4, "parent": 3, "link_rssi": -84},
+    {"at": 180, "origin": 5, "parent": 2, "link_rssi": -90, "snr": 4},
+
+    {"at": 300, "origin": 1, "samples": 3, "interval_s": 60},
+    {"at": 302, "origin": 2, "samples": 3, "interval_s": 60},
+    {"at": 305, "origin": 3, "parent": 1, "link_rssi": -79, "samples": 3, "interval_s": 60},
+    {"at": 309, "origin": 4, "parent": 3, "link_rssi": -83, "samples": 3, "interval_s": 60, "age_s": 4},
+    {"at": 311, "origin": 5, "parent": 2, "link_rssi": -91, "samples": 3, "interval_s": 60},
+
+    {"at": 400, "type": "lost", "neighbor": 2},
+    {"at": 430, "origin": 5, "parent": 1, "link_rssi": -95, "snr": 2},
+
+    {"at": 520, "type": "hello", "from": 2, "rssi": -63},
+    {"at": 525, "origin": 2, "parent": 100, "link_rssi": -63, "readings": {"t": 66.0}},
+    {"at": 600, "origin": 5, "parent": 2, "link_rssi": -89}
+  ]
+}

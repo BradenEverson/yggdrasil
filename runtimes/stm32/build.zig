@@ -95,6 +95,9 @@ pub fn build(b: *std.Build) void {
     const install_bin = b.addInstallFile(bin_file, "yggdrasil.bin");
     b.getInstallStep().dependOn(&install_bin.step);
 
+    const install_elf = b.addInstallFile(elf_file, "yggdrasil.elf");
+    b.getInstallStep().dependOn(&install_elf.step);
+
     const programmer: std.Build.LazyPath = if (b.option([]const u8, "programmer", "Path to STM32_Programmer_CLI")) |path|
         .{ .cwd_relative = path }
     else
