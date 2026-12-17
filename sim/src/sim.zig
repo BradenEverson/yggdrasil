@@ -437,10 +437,10 @@ fn evenlySpaced(prev: u32, next: u32) bool {
     return off <= cfg.sample_ms / 4;
 }
 
-fn linkRssi(n: *const Node) ?i8 {
+fn parentLink(n: *const Node) ?Series.Link {
     const r = n.ygg.root orelse return null;
     if (n.parent_rssi_from != r.via) return null;
-    return n.parent_rssi;
+    return .{ .parent = r.via, .rssi = n.parent_rssi orelse return null };
 }
 
 fn flushSeries(n: *Node, t: u64) void {
@@ -452,12 +452,12 @@ fn flushSeries(n: *Node, t: u64) void {
     var buf: [NetworkPacket.MAX_PAYLOAD_SIZE - 1]u8 = undefined;
     var len: usize = 0;
     var start: usize = 0;
-    const link_rssi = linkRssi(n);
+    const link = parentLink(n);
     while (start < n.series_len) {
         var end = start + 1;
         while (end < n.series_len and evenlySpaced(n.series_at[end - 1], n.series_at[end])) end += 1;
         const age_s: u16 = @intCast(@min((now -% n.series_at[end - 1]) / 1000, std.math.maxInt(u16)));
-        const rec = Series.write(addr, interval_s, age_s, link_rssi, n.series[start..end], buf[len..]) catch break;
+        const rec = Series.write(addr, interval_s, age_s, link, n.series[start..end], buf[len..]) catch break;
         len += rec.len;
         start = end;
     }
