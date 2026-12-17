@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ELF="${1:-zig-out/yggdrasil.elf}"
-CHIP="${CHIP:-STM32U073CB}"
+CHIP="${CHIP:-STM32U073CBTx}"
 
 if ! command -v probe-rs >/dev/null; then
     echo "probe-rs not found: cargo install probe-rs-tools --locked" >&2
