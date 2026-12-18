@@ -1,0 +1,16 @@
+.{
+    .name = .yggsim,
+    .version = "0.0.0",
+    .fingerprint = 0xc187824f638f2c61,
+    .minimum_zig_version = "0.17.0-dev.2085+5e36170b5",
+    .dependencies = .{
+        .yggdrasil = .{
+            .path = "../yggdrasil",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
